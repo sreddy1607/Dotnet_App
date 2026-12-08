@@ -1,27 +1,12 @@
-@echo off
+# Define SonarScanner version
+ARG SONAR_SCANNER_VERSION=6.2.0.85879
 
-REM Remove the files necessary to get apps pushed if they are empty
-DEL E:\tar-surge-Api-staging\Apiservices\placeholder.txt
+# Download and install SonarScanner for .NET
+RUN curl -LO https://github.com/SonarSource/sonar-scanner-msbuild/releases/download/6.2.0.85879/sonar-scanner-6.2.0.85879-net-framework.zip\
+    && mkdir -p /opt/sonar-scanner \
+    && unzip sonar-scanner-6.2.0.85879-net-framework.zip -d /opt/sonar-scanner \
+    && rm sonar-scanner-6.2.0.85879-net-framework.zip \
+    && ln -s /opt/sonar-scanner/sonar-scanner-6.2.0.85879-net-framework /opt/sonar-scanner/latest
 
-REM These values are replaced during the build based on parameters set
-SET "DEPLOY_FILES={DEPLOY_FILES}"
-SET "DEPLOY_CONFIG={DEPLOY_CONFIG}" 
-SET "DEPLOY_ENVIRONMENT={DEPLOY_ENVIRONMENT}"
-
-REM If environment is being pushed, perform thes first
-if %DEPLOY_ENVIRONMENT%==true (
-    echo "ENVIRONMENT will be deployed"
-    C:\Windows\system32\WindowsPowerShell\v1.0\powershell.exe -NoProfile E:\tar-surge-Api-staging\environment\deploy-environment.ps1
-)
-
-REM If config is being pushed for the environment, perform these steps second
-if %DEPLOY_CONFIG%==true (
-    echo "CONFIG will be deployed"
-    C:\Windows\system32\WindowsPowerShell\v1.0\powershell.exe -NoProfile E:\tar-surge-Api-staging\serverconfig\deploy-config.ps1
-)
-
-REM Finally, if files are being pushed, perform these steps last
-if %DEPLOY_FILES%==true (
-    echo "FILES will be deployed"
-    C:\Windows\system32\WindowsPowerShell\v1.0\powershell.exe -NoProfile E:\tar-surge-Api-staging\scripts\deploy-files.ps1
-)
+# Add SonarScanner to PATH
+ENV PATH="/opt/sonar-scanner/latest:${PATH}"
