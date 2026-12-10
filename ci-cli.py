@@ -1,110 +1,90 @@
-# Dockerfile to build the mspdotnetapp container
-
-FROM docker.io/library/amazonlinux:latest AS installer
-
+#  Dockerfile to build the mspdotnetapp container
+FROM docker.io/library/amazonlinux:latest as installer
 RUN echo "proxy=http://10.151.204.100:8080" >> /etc/yum.conf
-ENV BIN_DIR="/usr/local/bin"
-ENV KUBECTL_VERSION="1.26.1"
-ENV HELM_VERSION="v3.11.1"
-ENV ARGO_Version="v2.0.3"
-ENV TARGETOS="linux"
-ENV TARGETARCH="amd64"
-ENV KUSTOMIZE_VERSION="5.0.0"
-
-# Install required packages and .NET 8 & .NET 10
+ENV BIN_DIR "/usr/local/bin"
+ENV KUBECTL_VERSION "1.26.1"
+ENV HELM_VERSION "v3.11.1"
+ENV ARGO_Version "v2.0.3"
+ENV TARGETOS "linux"
+ENV TARGETARCH "amd64"
+ENV KUSTOMIZE_VERSION "5.0.0"
 RUN yum update -y \
   && yum install -y unzip \
   && yum install -y zip \
-@@ -25,15 +26,14 @@ RUN yum update -y \
+  && yum install -y gzip \
+  && yum install -y wget \
+  && yum install -y openssl \
+  && yum install -y tar \
+  && yum install -y jq \
+  && yum install -y ca-certificates \
+  && yum install -y which  \
+  && yum install -y libicu \
+  #&& wget https://download.visualstudio.microsoft.com/download/pr/17b6759f-1af0-41bc-ab12-209ba0377779/e8d02195dbf1434b940e0f05ae086453/dotnet-sdk-6.0.100-linux-x64.tar.gz \
+  #&& mkdir -p /usr/share/dotnet \
+  #&& tar -xzf dotnet-sdk-6.0.100-linux-x64.tar.gz -C /usr/share/dotnet  \
+  #&& rm dotnet-sdk-6.0.100-linux-x64.tar.gz \
+  #&& ln -s /usr/share/dotnet/dotnet /usr/bin/dotnet \
   && rpm --import https://packages.microsoft.com/keys/microsoft.asc \
   && wget -O /etc/yum.repos.d/microsoft-prod.repo https://packages.microsoft.com/config/fedora/37/prod.repo \
-  && dnf install -y dotnet-sdk-8.0 dotnet-sdk-10.0 \
-# Install AWS CLI
-  && curl -fSL https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip -o awscliv2.zip \
+  && dnf install -y dotnet-sdk-8.0 \
+  && curl https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip -o awscliv2.zip \
   && unzip -o -q awscliv2.zip \
-  && ./aws/install --bin-dir /usr/local/bin \
-  && rm -rf aws awscliv2.zip \
-  && wget https://storage.googleapis.com/kubernetes-release/release/v${KUBECTL_VERSION}/bin/linux/amd64/kubectl \
-&& chmod +x kubectl \
+  # The --bin-dir is specified so that we can copy the
+  # entire bin directory from the installer stage into
+  # into /usr/local/bin of the final stage without
+  # accidentally copying over any other executables that
+  # may be present in /usr/local/bin of the installer stage.
+  && ./aws/install --bin-dir /aws-cli-bin \
+  # Install git
+  && yum install -y git \
+  && git init \
+  # Install kubectl
+  && wget https://storage.googleapis.com/kubernetes-release/release/v1.26.1/bin/linux/amd64/kubectl \
+  && chmod +x kubectl \
   && mv kubectl ${BIN_DIR} \
-  # Install Kustomize
-  @@ -44,83 +44,44 @@ RUN yum update -y \
+# install kustomize 
+  && curl -fL https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize/v${KUSTOMIZE_VERSION}/kustomize_v${KUSTOMIZE_VERSION}_${TARGETOS}_${TARGETARCH}.tar.gz | tar xz \                                 
+  && chmod +x kustomize \
+  && mv kustomize ${BIN_DIR} \   
+ # Install Helm
   && curl -fsSL -o get_helm.sh https://raw.githubusercontent.com/helm/helm/master/scripts/get-helm-3 \
   && chmod 700 get_helm.sh \
   && ./get_helm.sh \
-  && rm -f get_helm.sh \
-  && yum clean all
-# Verify both .NET SDK installations
-RUN dotnet --info \
-  && dotnet --list-sdks \
-  && dotnet --list-runtimes \
-  && dotnet --list-sdks | grep -E '^8\.0\.' \
-  && dotnet --list-sdks | grep -E '^10\.0\.'
-# .NET installation path
-RUN DOTNET_INSTALL_DIR="$(dirname "$(readlink -f "$(command -v dotnet)")")" \
-  && echo "Detected .NET installation: ${DOTNET_INSTALL_DIR}" \
-  && test -d "${DOTNET_INSTALL_DIR}/host/fxr" \
-  && ln -sfn "${DOTNET_INSTALL_DIR}" /usr/local/dotnet
-# Final Docker image
-
-FROM installer AS final
-
-# Install Java 17 and additional packages
-RUN yum update -y \
-  && yum install -y less groff \
-  && yum install -y java-17-amazon-corretto-devel \
-  && yum clean all
-
-# .NET Runtime Configuration
-
-ENV DOTNET_ROOT="/usr/local/dotnet"
-ENV DOTNET_ROOT_X64="/usr/local/dotnet"
-ENV PATH="${PATH}:${DOTNET_ROOT}:/home/jenkins/agent/.dotnet/tools"
+  && yum install -y java-17-amazon-corretto-devel
   
+# RUN curl -L -o /tmp/openjdk-17_linux-x64_bin.tar.gz https://download.java.net/java/GA/jdk17/0d483333a00540d886896bac774ff48b/35/GPL/openjdk-17_linux-x64_bin.tar.gz \
+    # && tar xfvz /tmp/openjdk-17_linux-x64_bin.tar.gz -C /opt \
+    # && ln -s /opt/jdk-17 /opt/java \
+    # && rm /tmp/openjdk-17_linux-x64_bin.tar.gz
 
-# Register the .NET runtime installation
-RUN mkdir -p /etc/dotnet \
-  && echo "${DOTNET_ROOT}" > /etc/dotnet/install_location \
-  && echo "${DOTNET_ROOT}" > /etc/dotnet/install_location_x64
+# Set Java environment variables
+# ENV JAVA_HOME=/opt/java
+# ENV PATH="$JAVA_HOME/bin:$PATH"
 
-# Install SonarScanner for .NET
-ARG SONAR_SCANNER_VERSION=11.3.0
-RUN dotnet tool install dotnet-sonarscanner \
-  --tool-path /opt/sonar-scanner \
-  --version ${SONAR_SCANNER_VERSION} \
-  && chmod -R a+rX /opt/sonar-scanner
+# Verify the installation
+RUN java -version
+
+# Define SonarScanner version
+ARG SONAR_SCANNER_VERSION=6.2.0.85879
+
+# Download and install SonarScanner for .NET
+RUN curl -LO https://github.com/SonarSource/sonar-scanner-msbuild/releases/download/6.2.0.85879/sonar-scanner-6.2.0.85879-net-framework.zip\
+    && mkdir -p /opt/sonar-scanner \
+    && unzip sonar-scanner-6.2.0.85879-net-framework.zip -d /opt/sonar-scanner \
+    && rm sonar-scanner-6.2.0.85879-net-framework.zip \
+    && ln -s /opt/sonar-scanner/sonar-scanner-6.2.0.85879-net-framework /opt/sonar-scanner/latest
 
 # Add SonarScanner to PATH
-ENV PATH="/opt/sonar-scanner:${PATH}"
-
-# Verify both .NET SDKs, runtimes and Java
-
-RUN echo "DOTNET_ROOT=${DOTNET_ROOT}" \
-  && echo "DOTNET_ROOT_X64=${DOTNET_ROOT_X64}" \
-  && test -d "${DOTNET_ROOT}/host/fxr" \
-  && dotnet --version \
-  && dotnet --info \
-  && dotnet --list-sdks \
-  && dotnet --list-runtimes \
-  && dotnet --list-sdks | grep -E '^8\.0\.' \
-  && dotnet --list-sdks | grep -E '^10\.0\.' \
-  && dotnet --list-runtimes | grep -E '^Microsoft\.NETCore\.App 8\.0\.' \
-  && dotnet --list-runtimes | grep -E '^Microsoft\.NETCore\.App 10\.0\.' \
-  && dotnet --list-runtimes | grep -E '^Microsoft\.AspNetCore\.App 8\.0\.' \
-  && dotnet --list-runtimes | grep -E '^Microsoft\.AspNetCore\.App 10\.0\.' \
-  && java -version \
-  && javac -version
-
-# Verify SonarScanner installation
-#RUN dotnet tool list --tool-path /opt/sonar-scanner \
-#  && dotnet tool list --tool-path /opt/sonar-scanner | grep -E 'dotnet-sonarscanner[[:space:]]+11\.3\.0' \
-#  && test -x /opt/sonar-scanner/dotnet-sonarscanner
-
-# Verify additional tools
-RUN aws --version \
-  && git --version \
-  && kubectl version --client \
-  && helm version --short \
-  && kustomize version
-
+ENV PATH="/opt/sonar-scanner/latest:${PATH}"
+RUN unset http_proxy
+RUN unset https_proxy
+FROM docker.io/library/amazonlinux:latest
+RUN echo "proxy=http://10.151.204.100:8080" >> /etc/yum.conf
+COPY --from=installer /usr/ /usr/
+COPY --from=installer /aws-cli-bin/ /usr/local/bin/
+RUN yum update -y \
+  && yum install -y less groff \
+  && yum clean all
+RUN unset http_proxy
+RUN unset https_proxy
 ENTRYPOINT ["/bin/sh"]
